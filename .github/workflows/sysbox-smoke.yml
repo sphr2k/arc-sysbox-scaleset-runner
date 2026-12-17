@@ -57,3 +57,54 @@ jobs:
           end=$(date +%s.%N)
           echo "container + dockerd + 2 nested runs: $(echo "$end - $start" | bc) s" | tee -a "$GITHUB_STEP_SUMMARY"
           test -f /tmp/cache/probe && test -f /tmp/work/probe
+      - name: Port-mapped service container inside a Sysbox runner
+        run: |
+          set -eu
+          docker run --rm --runtime=sysbox-runc --entrypoint sh arc-sysbox-runner -c '
+            set -eu
+            dockerd >/tmp/dockerd.log 2>&1 &
+            until docker info >/dev/null 2>&1; do sleep 0.5; done
+            docker run -d -p 8080:80 docker.io/library/nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8 >/dev/null
+            i=0
+            until curl -fsS http://127.0.0.1:8080 | grep -q nginx; do
+              i=$((i + 1)); [ "$i" -lt 30 ] || exit 1; sleep 1
+            done
+            echo "service reachable on a published port"
+          '
+          echo "services-style container with -p: ok" >> "$GITHUB_STEP_SUMMARY"
+      - name: Parallel Go and Bun installs on one shared cache
+        env:
+          GO_IMAGE: docker.io/library/golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
+          BUN_IMAGE: docker.io/oven/bun:1@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+        run: |
+          set -eu
+          cache=/tmp/shared-cache
+          mkdir -p "$cache"
+          ws() { # fresh workspace per run, like /data/work/<runner>
+            d=$(mktemp -d)
+            printf 'module probe\n\ngo 1.27\n' > "$d/go.mod"
+            printf 'package main\n\nimport "github.com/spf13/cobra"\n\nfunc main() { _ = cobra.Command{} }\n' > "$d/main.go"
+            printf '{"dependencies":{"react":"19.0.0","typescript":"5.7.3","zod":"3.24.1"}}\n' > "$d/package.json"
+            echo "$d"
+          }
+          run() { # $1 workspace
+            docker run --rm --runtime=sysbox-runc -v "$cache:/cache" -v "$1:/w" -w /w \
+              -e GOMODCACHE=/cache/go-mod -e GOCACHE=/cache/go-build -e GOFLAGS=-modcacherw \
+              "$GO_IMAGE" sh -c 'go mod tidy && go build -o /dev/null .'
+            docker run --rm --runtime=sysbox-runc -v "$cache:/cache" -v "$1:/w" -w /w \
+              -e BUN_INSTALL_CACHE_DIR=/cache/bun \
+              "$BUN_IMAGE" bun install --backend=copyfile --no-save
+          }
+          docker pull -q "$GO_IMAGE" >/dev/null; docker pull -q "$BUN_IMAGE" >/dev/null
+          t0=$(date +%s.%N)
+          run "$(ws)" > /tmp/a.log 2>&1 & a=$!
+          run "$(ws)" > /tmp/b.log 2>&1 & b=$!
+          wait "$a" || { cat /tmp/a.log; exit 1; }
+          wait "$b" || { cat /tmp/b.log; exit 1; }
+          t1=$(date +%s.%N)
+          run "$(ws)" > /tmp/c.log 2>&1 || { cat /tmp/c.log; exit 1; }
+          t2=$(date +%s.%N)
+          {
+            echo "two parallel cold runs (go build + bun install): $(echo "$t1 - $t0" | bc) s"
+            echo "one warm run on the shared cache: $(echo "$t2 - $t1" | bc) s"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
