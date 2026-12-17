@@ -7,7 +7,7 @@ ARG RUNNER_VERSION=2.339.1
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git docker.io docker-buildx iptables \
+      ca-certificates curl git docker.io docker-buildx iptables jq unzip xz-utils zstd \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -m -u 1001 -G docker runner
 
