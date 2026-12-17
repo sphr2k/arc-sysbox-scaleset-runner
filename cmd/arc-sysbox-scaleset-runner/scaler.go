@@ -10,9 +10,8 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/docker/docker/api/types/container"
-	dockerclient "github.com/docker/docker/client"
 	"github.com/google/uuid"
+	dockerclient "github.com/moby/moby/client"
 )
 
 type Scaler struct {
@@ -116,7 +115,7 @@ func (s *Scaler) HandleJobCompleted(ctx context.Context, jobInfo *scaleset.JobCo
 	s.logger.Info("Job completed", slog.Int64("runnerRequestId", jobInfo.RunnerRequestID), slog.String("jobId", jobInfo.JobID))
 
 	containerID := s.runners.markDone(jobInfo.RunnerName)
-	if err := s.dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true}); err != nil {
+	if _, err := s.dockerClient.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
 		return fmt.Errorf("failed to remove runner container: %w", err)
 	}
 	if err := os.RemoveAll(filepath.Join(s.runner.WorkDir, jobInfo.RunnerName)); err != nil {
@@ -144,12 +143,12 @@ func (s *Scaler) startRunner(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("failed to create runner work dir: %w", err)
 	}
 	config, hostConfig := runnerContainer(s.runner, name, jit.EncodedJITConfig)
-	c, err := s.dockerClient.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
+	c, err := s.dockerClient.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{Config: config, HostConfig: hostConfig, Name: name})
 	if err != nil {
 		return "", fmt.Errorf("failed to create runner container: %w", err)
 	}
 
-	if err := s.dockerClient.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
+	if _, err := s.dockerClient.ContainerStart(ctx, c.ID, dockerclient.ContainerStartOptions{}); err != nil {
 		return "", fmt.Errorf("failed to start runner container: %w", err)
 	}
 
@@ -164,7 +163,7 @@ func (s *Scaler) shutdown(ctx context.Context) {
 
 	for name, containerID := range s.runners.idle {
 		s.logger.Info("Removing idle runner", slog.String("name", name), slog.String("containerID", containerID))
-		if err := s.dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true}); err != nil {
+		if _, err := s.dockerClient.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
 			s.logger.Error("Failed to remove idle runner container", slog.String("name", name), slog.String("containerID", containerID), slog.String("error", err.Error()))
 		}
 	}
@@ -172,7 +171,7 @@ func (s *Scaler) shutdown(ctx context.Context) {
 
 	for name, containerID := range s.runners.busy {
 		s.logger.Info("Removing busy runner", slog.String("name", name), slog.String("containerID", containerID))
-		if err := s.dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true}); err != nil {
+		if _, err := s.dockerClient.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
 			s.logger.Error("Failed to remove busy runner container", slog.String("name", name), slog.String("containerID", containerID), slog.String("error", err.Error()))
 		}
 	}

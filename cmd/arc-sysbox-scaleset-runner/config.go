@@ -11,17 +11,18 @@ import (
 )
 
 type Config struct {
-	RegistrationURL string
-	MaxRunners      int
-	MinRunners      int
-	ScaleSetName    string
-	Labels          []string
-	RunnerGroup     string
-	GitHubApp       scaleset.GitHubAppAuth
-	Token           string
-	Runner          RunnerConfig
-	LogLevel        string
-	LogFormat       string
+	RegistrationURL  string
+	MaxRunners       int
+	MinRunners       int
+	ScaleSetName     string
+	Labels           []string
+	RunnerGroup      string
+	GitHubApp        scaleset.GitHubAppAuth
+	GitHubAppKeyFile string
+	Token            string
+	Runner           RunnerConfig
+	LogLevel         string
+	LogFormat        string
 }
 
 func (c *Config) defaults() {
@@ -32,6 +33,14 @@ func (c *Config) defaults() {
 
 func (c *Config) Validate() error {
 	c.defaults()
+
+	if c.GitHubAppKeyFile != "" {
+		key, err := os.ReadFile(c.GitHubAppKeyFile)
+		if err != nil {
+			return fmt.Errorf("read app private key file: %w", err)
+		}
+		c.GitHubApp.PrivateKey = string(key)
+	}
 
 	if _, err := url.ParseRequestURI(c.RegistrationURL); err != nil {
 		return fmt.Errorf("invalid registration URL: %w, it should be the full URL of where you want to register your scale set, e.g. 'https://github.com/org/repo'", err)

@@ -4,16 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/docker/docker/api/types/image"
-	dockerclient "github.com/docker/docker/client"
 	"github.com/google/uuid"
+	dockerclient "github.com/moby/moby/client"
 	"github.com/spf13/cobra"
 )
 
@@ -28,6 +26,7 @@ func init() {
 	flags.StringVar(&cfg.GitHubApp.ClientID, "app-client-id", "", "GitHub App client id")
 	flags.Int64Var(&cfg.GitHubApp.InstallationID, "app-installation-id", 0, "GitHub App installation ID")
 	flags.StringVar(&cfg.GitHubApp.PrivateKey, "app-private-key", "", "GitHub App private key")
+	flags.StringVar(&cfg.GitHubAppKeyFile, "app-private-key-file", "", "File with the GitHub App private key (keeps it out of process arguments)")
 	flags.StringVar(&cfg.Token, "token", "", "Personal access token (can be used in place of a GitHub App, although not recommended)")
 	flags.StringVar(&cfg.Runner.Image, "runner-image", "", "REQUIRED: Runner image (see runner/Dockerfile)")
 	flags.StringVar(&cfg.Runner.Runtime, "runtime", "sysbox-runc", "OCI runtime for runner containers")
@@ -113,7 +112,7 @@ func run(ctx context.Context, c Config) error {
 		}
 	}()
 
-	dockerClient, err := dockerclient.NewClientWithOpts(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
+	dockerClient, err := dockerclient.New(dockerclient.FromEnv)
 	if err != nil {
 		return fmt.Errorf("failed to create docker client: %w", err)
 	}
@@ -124,15 +123,12 @@ func run(ctx context.Context, c Config) error {
 	)
 	// Pull the runner image unless it was built locally on the host.
 	if _, err := dockerClient.ImageInspect(ctx, c.Runner.Image); err != nil {
-		pull, err := dockerClient.ImagePull(ctx, c.Runner.Image, image.PullOptions{})
+		pull, err := dockerClient.ImagePull(ctx, c.Runner.Image, dockerclient.ImagePullOptions{})
 		if err != nil {
 			return fmt.Errorf("failed to pull runner image: %w", err)
 		}
-		if _, err := io.ReadAll(pull); err != nil {
-			return fmt.Errorf("failed to read image pull response: %w", err)
-		}
-		if err := pull.Close(); err != nil {
-			return fmt.Errorf("failed to close image pull: %w", err)
+		if err := pull.Wait(ctx); err != nil {
+			return fmt.Errorf("failed to pull runner image: %w", err)
 		}
 	}
 
