@@ -22,11 +22,18 @@ sudo ./bin/arc-sysbox-scaleset-runner \
 
 Then use `runs-on: sysbox-spike` in a workflow. The scale set is deleted when the controller exits.
 
-## What the spike has to answer
+## What the spike found
 
-- [x] Does a `dockerd` start inside a Sysbox runner container, and can the runner user use it? (CI: `sysbox-smoke`, amd64 and arm64)
-- [ ] Time from queued job to running job.
-- [ ] Do `services:` and `container:` jobs work?
-- [ ] Do parallel Go and Bun installs share the cache without errors, and does the second run hit it?
+Measured by `sysbox-smoke` on GitHub-hosted runners (Sysbox 0.7.2, Ubuntu 24.04), run 50025953492:
+
+| Question | amd64 | arm64 |
+| --- | --- | --- |
+| `dockerd` inside a Sysbox runner, usable by the runner user | yes | yes |
+| Container start + `dockerd` ready + 2 nested `docker run` | 3.3 s | 3.6 s |
+| Service container with a published port (`services:`-style) | yes | yes |
+| Two parallel cold runs (`go build` + `bun install`) on one shared cache | 13.0 s, no errors | 10.2 s, no errors |
+| One warm run afterwards on the same cache | 1.2 s | 0.9 s |
+
+Still open, needs a real scale set (GitHub App or PAT): time from queued job to running job, a full `services:` workflow, Bun reflinks on XFS.
 
 Not in the spike: recovery after a controller restart, rootless `dockerd`, shared BuildKit, signed image publishing.
