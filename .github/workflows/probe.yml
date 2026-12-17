@@ -1,0 +1,43 @@
+# Dispatched by e2e.yml; runs on the scale set under test.
+name: Probe
+run-name: probe ${{ inputs.round }} ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        required: true
+      round:
+        required: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 15
+    services:
+      web:
+        image: docker.io/library/nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+        ports:
+          - 8080:80
+    steps:
+      - name: Service container reachable
+        run: |
+          curl -fsS http://127.0.0.1:8080 | grep -q nginx
+          echo "probe: service ok"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Go and Bun on the shared cache
+        run: |
+          set -eu
+          cd "$(mktemp -d)"
+          printf 'module probe\n\ngo 1.27\n' > go.mod
+          printf 'package main\n\nimport "github.com/spf13/cobra"\n\nfunc main() { _ = cobra.Command{} }\n' > main.go
+          printf '{"dependencies":{"react":"19.0.0","typescript":"5.7.3","zod":"3.24.1"}}\n' > package.json
+          s=$(date +%s.%N); go mod tidy && go build -o /dev/null .; g=$(date +%s.%N)
+          bun install --backend=copyfile; b=$(date +%s.%N)
+          echo "probe: go $(echo "$g - $s" | bc) s, bun $(echo "$b - $g" | bc) s, cache $(du -sh /cache | cut -f1)"
