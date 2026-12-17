@@ -38,6 +38,7 @@ jobs:
           printf 'module probe\n\ngo 1.27\n' > go.mod
           printf 'package main\n\nimport "github.com/spf13/cobra"\n\nfunc main() { _ = cobra.Command{} }\n' > main.go
           printf '{"dependencies":{"react":"19.0.0","typescript":"5.7.3","zod":"3.24.1"}}\n' > package.json
-          s=$(date +%s.%N); go mod tidy && go build -o /dev/null .; g=$(date +%s.%N)
-          bun install --backend=copyfile; b=$(date +%s.%N)
-          echo "probe: go $(echo "$g - $s" | bc) s, bun $(echo "$b - $g" | bc) s, cache $(du -sh /cache | cut -f1)"
+          s=$EPOCHREALTIME; go mod tidy && go build -o /dev/null .; g=$EPOCHREALTIME
+          bun install --backend=copyfile; b=$EPOCHREALTIME
+          awk -v s="$s" -v g="$g" -v b="$b" -v c="$(du -sh /cache | cut -f1)" \
+            'BEGIN { printf "probe: go %.1f s, bun %.1f s, cache %s\n", g - s, b - g, c }'

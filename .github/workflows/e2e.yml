@@ -71,6 +71,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '.jobs[0] |
               "\(.conclusion) queued=\(.created_at) started=\(.started_at) done=\(.completed_at)"' |
               tee -a probes.txt
+            gh run view "$id" --log | grep -aoE "probe: [a-z].*" | sed "s/^/$round /" | tee -a "$GITHUB_STEP_SUMMARY"
             python3 - "$round" <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import sys, datetime as d
           line = open("probes.txt").read().splitlines()[-1].split()
@@ -80,7 +81,6 @@ jobs:
                 f"job {(t('done') - t('started')).total_seconds():.0f} s")
           PY
           done
-          gh run view "$id" --log | grep -E "probe:" || true
           ! grep -v "^success" probes.txt
       - name: Stop controller
         if: always()
