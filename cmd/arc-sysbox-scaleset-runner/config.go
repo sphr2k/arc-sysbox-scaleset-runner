@@ -11,7 +11,7 @@ import (
 )
 
 type Config struct {
-	RegistrationURL  string
+	RegistrationURLs []string
 	MaxRunners       int
 	MinRunners       int
 	ScaleSetName     string
@@ -42,8 +42,18 @@ func (c *Config) Validate() error {
 		c.GitHubApp.PrivateKey = string(key)
 	}
 
-	if _, err := url.ParseRequestURI(c.RegistrationURL); err != nil {
-		return fmt.Errorf("invalid registration URL: %w, it should be the full URL of where you want to register your scale set, e.g. 'https://github.com/org/repo'", err)
+	if len(c.RegistrationURLs) == 0 {
+		return fmt.Errorf("at least one registration URL is required, e.g. 'https://github.com/org/repo'")
+	}
+	seen := make(map[string]bool, len(c.RegistrationURLs))
+	for _, registrationURL := range c.RegistrationURLs {
+		if _, err := url.ParseRequestURI(registrationURL); err != nil {
+			return fmt.Errorf("invalid registration URL %q: %w, it should be the full URL of where you want to register your scale set, e.g. 'https://github.com/org/repo'", registrationURL, err)
+		}
+		if seen[registrationURL] {
+			return fmt.Errorf("duplicate registration URL %q", registrationURL)
+		}
+		seen[registrationURL] = true
 	}
 
 	appError := c.GitHubApp.Validate()
@@ -85,11 +95,12 @@ func systemInfo(scaleSetID int) scaleset.SystemInfo {
 	}
 }
 
-func (c *Config) ScalesetClient() (*scaleset.Client, error) {
+// ScalesetClient returns a client for registrationURL, one per scale set.
+func (c *Config) ScalesetClient(registrationURL string) (*scaleset.Client, error) {
 	if err := c.GitHubApp.Validate(); err == nil {
 		return scaleset.NewClientWithGitHubApp(
 			scaleset.ClientWithGitHubAppConfig{
-				GitHubConfigURL: c.RegistrationURL,
+				GitHubConfigURL: registrationURL,
 				GitHubAppAuth:   c.GitHubApp,
 				SystemInfo:      systemInfo(0),
 			},
@@ -98,7 +109,7 @@ func (c *Config) ScalesetClient() (*scaleset.Client, error) {
 
 	return scaleset.NewClientWithPersonalAccessToken(
 		scaleset.NewClientWithPersonalAccessTokenConfig{
-			GitHubConfigURL:     c.RegistrationURL,
+			GitHubConfigURL:     registrationURL,
 			PersonalAccessToken: c.Token,
 			SystemInfo:          systemInfo(0),
 		},
@@ -147,4 +158,13 @@ func (c *Config) BuildLabels() []scaleset.Label {
 		return labels
 	}
 	return []scaleset.Label{{Name: c.ScaleSetName}}
+}
+
+// repoName returns "owner/name" for a repository URL such as https://github.com/owner/name.
+func repoName(registrationURL string) (string, error) {
+	u, err := url.ParseRequestURI(registrationURL)
+	if err != nil {
+		return "", fmt.Errorf("parse registration URL: %w", err)
+	}
+	return strings.Trim(u.Path, "/"), nil
 }
