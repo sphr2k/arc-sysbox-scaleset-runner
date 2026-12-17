@@ -1,0 +1,21 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-caller-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  go:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    uses: sphr2k/ci/.github/workflows/go-oci.yml@ae84dd51ef0823345de34c9fbd48f8b96647865a
+
+    with:
+      target: ./cmd/arc-sysbox-scaleset-runner
