@@ -137,35 +137,37 @@ func runScaleSet(ctx context.Context, c Config, registrationURL string, dockerCl
 		runnerGroupID = runnerGroup.ID
 	}
 
-	// Create the runner scale set
-	scaleSet, err := scalesetClient.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
+	// Reuse the scale set if it already exists: a host that was rebuilt or a
+	// controller that was killed leaves it behind, and jobs queued for it stay
+	// assigned across restarts. It is never deleted on exit for the same reason.
+	desired := &scaleset.RunnerScaleSet{
 		Name:          c.ScaleSetName,
 		RunnerGroupID: runnerGroupID,
 		Labels:        c.BuildLabels(),
 		RunnerSetting: scaleset.RunnerSetting{
 			DisableUpdate: true,
 		},
-	})
+	}
+	scaleSet, err := scalesetClient.GetRunnerScaleSet(ctx, runnerGroupID, c.ScaleSetName)
 	if err != nil {
-		return fmt.Errorf("failed to create runner scale set: %w", err)
+		return fmt.Errorf("failed to look up runner scale set: %w", err)
+	}
+	if scaleSet == nil {
+		scaleSet, err = scalesetClient.CreateRunnerScaleSet(ctx, desired)
+		if err != nil {
+			return fmt.Errorf("failed to create runner scale set: %w", err)
+		}
+		logger.Info("Created runner scale set", slog.Int("scaleSetID", scaleSet.ID))
+	} else {
+		scaleSet, err = scalesetClient.UpdateRunnerScaleSet(ctx, scaleSet.ID, desired)
+		if err != nil {
+			return fmt.Errorf("failed to update runner scale set: %w", err)
+		}
+		logger.Info("Reusing runner scale set", slog.Int("scaleSetID", scaleSet.ID))
 	}
 
 	// Set the user agent for the scaleset client now that we have the scale set ID
 	scalesetClient.SetSystemInfo(systemInfo(scaleSet.ID))
-
-	defer func() {
-		logger.Info(
-			"Deleting runner scale set",
-			slog.Int("scaleSetID", scaleSet.ID),
-		)
-		if err := scalesetClient.DeleteRunnerScaleSet(context.WithoutCancel(ctx), scaleSet.ID); err != nil {
-			slog.Error(
-				"Failed to delete runner scale set",
-				slog.Int("scaleSetID", scaleSet.ID),
-				slog.String("error", err.Error()),
-			)
-		}
-	}()
 
 	// Get the name of the client which will be used as the owner
 	hostname, err := os.Hostname()
