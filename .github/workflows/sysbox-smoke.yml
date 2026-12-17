@@ -1,8 +1,7 @@
 name: Sysbox smoke
+# Manual only: the E2E workflow covers the same ground through a real scale set.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
