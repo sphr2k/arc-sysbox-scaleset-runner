@@ -1,5 +1,5 @@
 # Runner image for Sysbox system containers: the Actions runner plus its own
-# dockerd. Build it on the runner host: docker build -t arc-sysbox-runner runner/
+# dockerd. CI publishes it as ghcr.io/sphr2k/arc-sysbox-scaleset-runner/runner.
 FROM docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 ARG TARGETARCH

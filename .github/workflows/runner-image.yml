@@ -1,0 +1,28 @@
+# Builds, smoke-tests and (on main) publishes the runner image
+# ghcr.io/sphr2k/arc-sysbox-scaleset-runner/runner. The host pins it by digest.
+name: Runner image
+on:
+  pull_request:
+    paths:
+      - "runner/**"
+      - ".github/workflows/runner-image.yml"
+  push:
+    branches: [main]
+    paths:
+      - "runner/**"
+      - ".github/workflows/runner-image.yml"
+concurrency:
+  group: runner-image-caller-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  image:
+    uses: sphr2k/ci/.github/workflows/docker-oci.yml@ae84dd51ef0823345de34c9fbd48f8b96647865a
+    permissions:
+      contents: read
+      packages: write
+    with:
+      bake-file: runner/docker-bake.hcl
+      image-name: runner
+      smoke-entrypoint: /usr/bin/dockerd
+      smoke-argument: --version
