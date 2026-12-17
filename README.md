@@ -20,7 +20,7 @@ sudo ./bin/arc-sysbox-scaleset-runner \
   --runner-image arc-sysbox-runner --max-runners 2
 ```
 
-Then use `runs-on: sysbox-spike` in a workflow. The scale set is deleted when the controller exits.
+Then use `runs-on: sysbox-spike` in a workflow. The controller reuses an existing scale set of the same name and leaves it in place on exit, so jobs queued during a restart are not lost.
 
 `--url` is repeatable (or comma-separated): one scale set per repository, all with the same `--name`. `--max-runners` is a global limit across all repositories.
 
