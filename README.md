@@ -22,6 +22,8 @@ sudo ./bin/arc-sysbox-scaleset-runner \
 
 Then use `runs-on: sysbox-spike` in a workflow. The scale set is deleted when the controller exits.
 
+`--url` is repeatable (or comma-separated): one scale set per repository, all with the same `--name`. `--max-runners` is a global limit across all repositories.
+
 ## What the spike found
 
 Measured by `sysbox-smoke` on GitHub-hosted runners (Sysbox 0.7.2, Ubuntu 24.04), run 50025953492:

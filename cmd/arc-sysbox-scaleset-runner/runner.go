@@ -16,13 +16,17 @@ type RunnerConfig struct {
 	MemoryMiB int64
 }
 
-// runnerContainer builds the Docker config for one ephemeral runner: a Sysbox
-// system container with the shared cache at /cache and its own workspace.
-func runnerContainer(r RunnerConfig, name, jitConfig string) (*container.Config, *container.HostConfig) {
+// runnerContainer builds the Docker config for one ephemeral runner of repo
+// ("owner/name"): a Sysbox system container with the shared cache at /cache
+// and its own workspace.
+func runnerContainer(r RunnerConfig, repo, name, jitConfig string) (*container.Config, *container.HostConfig) {
 	return &container.Config{
-		Image:  r.Image,
-		Env:    []string{"ACTIONS_RUNNER_INPUT_JITCONFIG=" + jitConfig},
-		Labels: map[string]string{"arc-sysbox-scaleset-runner": name},
+		Image: r.Image,
+		Env:   []string{"ACTIONS_RUNNER_INPUT_JITCONFIG=" + jitConfig},
+		Labels: map[string]string{
+			"arc-sysbox-scaleset-runner":      name,
+			"arc-sysbox-scaleset-runner/repo": repo,
+		},
 	}, &container.HostConfig{
 		Runtime: r.Runtime,
 		Binds: []string{

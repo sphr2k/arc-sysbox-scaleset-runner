@@ -17,8 +17,8 @@ import (
 
 func init() {
 	flags := cmd.Flags()
-	flags.StringVar(&cfg.RegistrationURL, "url", "", "REQUIRED: URL where to register your scale set (e.g. https://github.com/org/repo)")
-	flags.IntVar(&cfg.MaxRunners, "max-runners", 10, "Maximum number of runners")
+	flags.StringSliceVar(&cfg.RegistrationURLs, "url", nil, "REQUIRED: URL where to register a scale set, one per repo (e.g. https://github.com/org/repo). Repeat or comma-separate for several.")
+	flags.IntVar(&cfg.MaxRunners, "max-runners", 10, "Maximum number of runners, across all scale sets")
 	flags.IntVar(&cfg.MinRunners, "min-runners", 0, "Minimum number of runners")
 	flags.StringVar(&cfg.ScaleSetName, "name", "", "REQUIRED: Name of your scale set")
 	flags.StringSliceVar(&cfg.Labels, "labels", nil, "Labels for workflow targeting (comma-separated or repeated). Defaults to --name if not provided.")
@@ -63,8 +63,63 @@ func run(ctx context.Context, c Config) error {
 
 	logger := c.Logger()
 
+	dockerClient, err := dockerclient.New(dockerclient.FromEnv)
+	if err != nil {
+		return fmt.Errorf("failed to create docker client: %w", err)
+	}
+
+	logger.Info(
+		"Pulling runner image",
+		slog.String("image", c.Runner.Image),
+	)
+	// Pull the runner image unless it was built locally on the host.
+	if _, err := dockerClient.ImageInspect(ctx, c.Runner.Image); err != nil {
+		pull, err := dockerClient.ImagePull(ctx, c.Runner.Image, dockerclient.ImagePullOptions{})
+		if err != nil {
+			return fmt.Errorf("failed to pull runner image: %w", err)
+		}
+		if err := pull.Wait(ctx); err != nil {
+			return fmt.Errorf("failed to pull runner image: %w", err)
+		}
+	}
+
+	// All scale sets share one host, so they share one runner limit.
+	shared := newCapacity(c.MaxRunners)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// Run one scale set per URL. The first real error cancels the others.
+	errs := make(chan error, len(c.RegistrationURLs))
+	for _, registrationURL := range c.RegistrationURLs {
+		go func() {
+			err := runScaleSet(ctx, c, registrationURL, dockerClient, shared, logger)
+			if err != nil {
+				cancel()
+			}
+			errs <- err
+		}()
+	}
+
+	var firstErr error
+	for range c.RegistrationURLs {
+		if err := <-errs; err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// runScaleSet registers a scale set for registrationURL and serves it until ctx is done.
+func runScaleSet(ctx context.Context, c Config, registrationURL string, dockerClient *dockerclient.Client, shared *capacity, logger *slog.Logger) error {
+	repo, err := repoName(registrationURL)
+	if err != nil {
+		return err
+	}
+	logger = logger.With(slog.String("repo", repo))
+
 	// Create a new scaleset scalesetClient
-	scalesetClient, err := c.ScalesetClient()
+	scalesetClient, err := c.ScalesetClient(registrationURL)
 	if err != nil {
 		return fmt.Errorf("failed to create scaleset client: %w", err)
 	}
@@ -112,26 +167,6 @@ func run(ctx context.Context, c Config) error {
 		}
 	}()
 
-	dockerClient, err := dockerclient.New(dockerclient.FromEnv)
-	if err != nil {
-		return fmt.Errorf("failed to create docker client: %w", err)
-	}
-
-	logger.Info(
-		"Pulling runner image",
-		slog.String("image", c.Runner.Image),
-	)
-	// Pull the runner image unless it was built locally on the host.
-	if _, err := dockerClient.ImageInspect(ctx, c.Runner.Image); err != nil {
-		pull, err := dockerClient.ImagePull(ctx, c.Runner.Image, dockerclient.ImagePullOptions{})
-		if err != nil {
-			return fmt.Errorf("failed to pull runner image: %w", err)
-		}
-		if err := pull.Wait(ctx); err != nil {
-			return fmt.Errorf("failed to pull runner image: %w", err)
-		}
-	}
-
 	// Get the name of the client which will be used as the owner
 	hostname, err := os.Hostname()
 	if err != nil {
@@ -162,6 +197,8 @@ func run(ctx context.Context, c Config) error {
 			busy: make(map[string]string),
 		},
 		runner:         c.Runner,
+		repo:           repo,
+		capacity:       shared,
 		minRunners:     c.MinRunners,
 		maxRunners:     c.MaxRunners,
 		dockerClient:   dockerClient,

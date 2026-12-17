@@ -17,6 +17,8 @@ import (
 type Scaler struct {
 	runners        runnerState
 	runner         RunnerConfig
+	repo           string
+	capacity       *capacity
 	scaleSetID     int
 	dockerClient   *dockerclient.Client
 	scalesetClient *scaleset.Client
@@ -85,8 +87,13 @@ func (s *Scaler) HandleDesiredRunnerCount(ctx context.Context, count int) (int, 
 		)
 
 		for range scaleUp {
-			if _, err := s.startRunner(ctx); err != nil {
+			name, err := s.startRunner(ctx)
+			if err != nil {
 				return 0, fmt.Errorf("failed to start runner: %w", err)
+			}
+			if name == "" {
+				// The host-wide capacity is full; retry on a later message.
+				break
 			}
 		}
 
@@ -121,11 +128,25 @@ func (s *Scaler) HandleJobCompleted(ctx context.Context, jobInfo *scaleset.JobCo
 	if err := os.RemoveAll(filepath.Join(s.runner.WorkDir, jobInfo.RunnerName)); err != nil {
 		return fmt.Errorf("failed to remove runner work dir: %w", err)
 	}
+	s.capacity.release()
 
 	return nil
 }
 
+// startRunner returns the new runner's name, or "" without error if the
+// host-wide capacity is full.
 func (s *Scaler) startRunner(ctx context.Context) (string, error) {
+	if !s.capacity.tryAcquire() {
+		s.logger.Info("No free runner slot, not starting a runner", slog.String("repo", s.repo))
+		return "", nil
+	}
+	started := false
+	defer func() {
+		if !started {
+			s.capacity.release()
+		}
+	}()
+
 	name := fmt.Sprintf("runner-%s", uuid.NewString()[:8])
 
 	jit, err := s.scalesetClient.GenerateJitRunnerConfig(
@@ -142,7 +163,7 @@ func (s *Scaler) startRunner(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(filepath.Join(s.runner.WorkDir, name), 0o755); err != nil {
 		return "", fmt.Errorf("failed to create runner work dir: %w", err)
 	}
-	config, hostConfig := runnerContainer(s.runner, name, jit.EncodedJITConfig)
+	config, hostConfig := runnerContainer(s.runner, s.repo, name, jit.EncodedJITConfig)
 	c, err := s.dockerClient.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{Config: config, HostConfig: hostConfig, Name: name})
 	if err != nil {
 		return "", fmt.Errorf("failed to create runner container: %w", err)
@@ -153,6 +174,7 @@ func (s *Scaler) startRunner(ctx context.Context) (string, error) {
 	}
 
 	s.runners.addIdle(name, c.ID)
+	started = true
 	return name, nil
 }
 
@@ -166,6 +188,7 @@ func (s *Scaler) shutdown(ctx context.Context) {
 		if _, err := s.dockerClient.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
 			s.logger.Error("Failed to remove idle runner container", slog.String("name", name), slog.String("containerID", containerID), slog.String("error", err.Error()))
 		}
+		s.capacity.release()
 	}
 	clear(s.runners.idle)
 
@@ -174,6 +197,7 @@ func (s *Scaler) shutdown(ctx context.Context) {
 		if _, err := s.dockerClient.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
 			s.logger.Error("Failed to remove busy runner container", slog.String("name", name), slog.String("containerID", containerID), slog.String("error", err.Error()))
 		}
+		s.capacity.release()
 	}
 	clear(s.runners.busy)
 }
