@@ -1,0 +1,59 @@
+name: Sysbox smoke
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+            sum: 50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            sum: b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install Sysbox 0.7.2
+        run: |
+          set -eu
+          deb="sysbox-ce_0.7.2.linux_${{ matrix.arch }}.deb"
+          curl -fsSL -o "$deb" "https://github.com/nestybox/sysbox/releases/download/v0.7.2/$deb"
+          echo "${{ matrix.sum }}  $deb" | sha256sum -c -
+          sudo apt-get install -y jq "./$deb"
+          docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc
+      - name: Build runner image
+        run: docker build -t arc-sysbox-runner runner/
+      - name: Own dockerd inside a Sysbox runner container
+        run: |
+          set -eu
+          mkdir -p /tmp/cache /tmp/work
+          start=$(date +%s.%N)
+          docker run --rm --runtime=sysbox-runc \
+            -v /tmp/cache:/cache -v /tmp/work:/home/runner/_work \
+            --entrypoint sh arc-sysbox-runner -c '
+              set -eu
+              dockerd >/tmp/dockerd.log 2>&1 &
+              i=0
+              until docker info >/dev/null 2>&1; do
+                i=$((i + 1)); [ "$i" -lt 60 ] || { cat /tmp/dockerd.log; exit 1; }
+                sleep 0.5
+              done
+              echo "dockerd ready after ${i} polls"
+              docker run --rm hello-world | grep "Hello from Docker"
+              runuser -u runner -- docker run --rm hello-world >/dev/null
+              echo "runner user can use docker"
+              touch /cache/probe /home/runner/_work/probe
+            '
+          end=$(date +%s.%N)
+          echo "container + dockerd + 2 nested runs: $(echo "$end - $start" | bc) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          test -f /tmp/cache/probe && test -f /tmp/work/probe
