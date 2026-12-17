@@ -34,6 +34,13 @@ Measured by `sysbox-smoke` on GitHub-hosted runners (Sysbox 0.7.2, Ubuntu 24.04)
 | Two parallel cold runs (`go build` + `bun install`) on one shared cache | 13.0 s, no errors | 10.2 s, no errors |
 | One warm run afterwards on the same cache | 1.2 s | 0.9 s |
 
-Still open, needs a real scale set (GitHub App or PAT): time from queued job to running job, a full `services:` workflow, Bun reflinks on XFS.
+Through a real scale set (`e2e.yml`, GitHub App from Doppler, controller on a GitHub-hosted arm64 runner with Sysbox), run 50049847218:
+
+| Round | Queue → start | Job | `go build` | `bun install` | Cache |
+| --- | --- | --- | --- | --- | --- |
+| cold | 6 s | 28 s | 8.4 s | 0.2 s | 85 MB |
+| warm | 4 s | 18 s | 0.5 s | 0.0 s | 86 MB |
+
+Scale-set registration, JIT runners, job assignment and a `services:` container all work.
 
 Not in the spike: recovery after a controller restart, rootless `dockerd`, shared BuildKit, signed image publishing.
