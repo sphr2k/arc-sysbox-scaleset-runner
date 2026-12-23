@@ -15,7 +15,7 @@ jobs:
       packages: write
       id-token: write
 
-    uses: sphr2k/ci/.github/workflows/go-oci.yml@ae84dd51ef0823345de34c9fbd48f8b96647865a
+    uses: sphr2k/ci/.github/workflows/go-oci.yml@940e3629f6ac4a94065e127f8a8b48cb44e79b5a
 
     with:
       target: ./cmd/arc-sysbox-scaleset-runner
