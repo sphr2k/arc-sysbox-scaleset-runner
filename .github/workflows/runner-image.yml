@@ -21,6 +21,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # GitHub checks every job of the called workflow against these, also skipped ones.
+      id-token: write
     with:
       bake-file: runner/docker-bake.hcl
       image-name: runner
