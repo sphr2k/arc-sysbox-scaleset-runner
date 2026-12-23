@@ -17,7 +17,7 @@ concurrency:
 permissions: {}
 jobs:
   image:
-    uses: sphr2k/ci/.github/workflows/docker-oci.yml@ae84dd51ef0823345de34c9fbd48f8b96647865a
+    uses: sphr2k/ci/.github/workflows/docker-oci.yml@940e3629f6ac4a94065e127f8a8b48cb44e79b5a
     permissions:
       contents: read
       packages: write
